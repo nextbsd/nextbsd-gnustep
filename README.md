@@ -39,12 +39,13 @@ pkgdemon/nextbsd-gnustep's `build-core-libs-nextbsd-dispatch.sh` does on a
 machine, into a staging root (`DESTDIR`, `/stage` in CI): the gershwin
 filesystem layout, the SYSTEM domain, the ng-gnu-gnu library combo, ICU,
 Bonjour through mDNSResponder, libs-back's X11 server with cairo, and
-libdispatch and the blocks runtime from NextBSD's base system, linked through
-`-ldispatch`/`-lBlocksRuntime` links in `/Developer/Link`. The staged install
-ships those two links too, because the installed makefiles link every app with
-`-L/Developer/Link -ldispatch -lBlocksRuntime`; without them, building an app
-on NextBSD (Software.app, or `gmake` by hand) fails with `unable to find
-library -ldispatch`.
+libdispatch and the blocks runtime from NextBSD's base system under their own
+names: NextBSD's tools-make and libs-base look for `-lsystem_blocks` and
+`-lsystem_dispatch` in `/usr/lib/system`, so the installed makefiles and
+`gnustep-config` link every app with `-L/usr/lib/system -lsystem_blocks` and
+`-lsystem_dispatch`, which work on NextBSD as they are. There is no
+`/Developer/Link` any more (nextbsd/nextbsd#817); `check_stage` fails if the
+staged makefiles name it, `-ldispatch` or `-lBlocksRuntime` again.
 
 | File | What it is |
 |---|---|
@@ -64,8 +65,7 @@ Nothing built for NextBSD runs during the build:
 - `CC` is plain `clang`, as natively, so the installed gnustep-make
   configuration says `clang`. `nextbsd-cc` runs the image's clang with the
   target and the sysroot, and points the native paths GNUstep records
-  (`-I/usr/include`, `-L/usr/lib/system`, `-L/Developer/Link`, the `.pc` files'
-  flags) into the sysroot, so nothing from the build host's `/usr` is used;
+  (`-I/usr/include`, `-L/usr/lib/system`, the `.pc` files' flags) into the sysroot, so nothing from the build host's `/usr` is used;
 - `/System` in the container is a link to `$DESTDIR/System`, so each library
   finds the ones built before it where GNUstep's configure scripts and
   makefiles look;

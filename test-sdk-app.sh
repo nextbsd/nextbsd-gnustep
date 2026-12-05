@@ -41,8 +41,11 @@ make -j"$(nproc)" messages=yes
 make install DESTDIR="$WORK/stage"
 t1=$(date +%s)
 
+# An if, not `... && echo`: a while loop's status is its last command's, so
+# with pipefail a last file that isn't ELF failed the script, depending on
+# the order find lists the app's files in.
 bin=$(find "$WORK/stage" -type f -path '*.app/*' -perm -u+x | while read -r f; do
-    head -c 4 "$f" | grep -q ELF && echo "$f"; done | head -1)
+    if head -c 4 "$f" | grep -q ELF; then echo "$f"; fi; done | sed -n 1p)
 [ -n "$bin" ] || { echo "FAIL: no ELF executable in the installed app" >&2; exit 1; }
 echo "==> $bin"
 "$NEXTBSD_CLANG_BINDIR/llvm-readelf" -h "$bin" | grep -E 'Class|OS/ABI|Machine'

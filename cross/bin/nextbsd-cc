@@ -8,11 +8,11 @@
 # the sysroot.
 #
 # The flags GNUstep records and passes are the native ones (-I/usr/include,
-# -L/usr/lib/system, -L/Developer/Link, the pkg-config output of the
+# -L/usr/lib/system, the pkg-config output of the
 # sysroot's .pc files ...). This script points the ones that name the target's
 # /usr, /lib or /Developer into the sysroot, so nothing from the build host's
 # /usr is ever searched, and adds what NextBSD's native build gets from its
-# environment (CPATH=/usr/X11/include, LIBRARY_PATH=/usr/X11/lib:/Developer/Link).
+# environment (CPATH=/usr/X11/include, LIBRARY_PATH=/usr/X11/lib).
 # /System is not rewritten: GNUstep's configure scripts test for files there,
 # so the build host's /System must be the GNUstep tree (a link to the staging
 # root, or to the SDK's System).
@@ -51,4 +51,4 @@ shift "$n"
 exec ${NEXTBSD_CCACHE:+ccache} "$bindir/$drv" \
     --target="$t" --sysroot="$s" -fuse-ld=lld -Qunused-arguments \
     "$@" \
-    -I"$s/usr/X11/include" -L"$s/usr/X11/lib" -L"$s/Developer/Link"
+    -I"$s/usr/X11/include" -L"$s/usr/X11/lib"

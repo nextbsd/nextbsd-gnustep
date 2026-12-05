@@ -9,10 +9,10 @@
 # what pkgdemon/nextbsd-gnustep's build-core-libs-nextbsd-dispatch.sh installs
 # on a machine: the gershwin filesystem layout, the SYSTEM domain, the
 # ng-gnu-gnu library combo, libdispatch and the blocks runtime from NextBSD's
-# base system (linked through -ldispatch and -lBlocksRuntime links in
-# /Developer/Link, which the staged install ships too, so apps built on the
-# machine link), ICU, Bonjour through mDNSResponder, and libs-back's X11
-# server with cairo.
+# base system under their own names (-lsystem_dispatch, -L/usr/lib/system
+# -lsystem_blocks: NextBSD's tools-make and libs-base look for them;
+# nextbsd/nextbsd#817), ICU, Bonjour through mDNSResponder, and libs-back's
+# X11 server with cairo.
 #
 # How it cross-builds, without running anything built for the target:
 #   - every configure runs in --host mode with CONFIG_SITE=cross/nextbsd-<arch>.site,
@@ -22,7 +22,7 @@
 #   - CC is plain "clang": cross/bin/nextbsd-cc, linked as clang and clang++
 #     first on PATH, runs the image's clang for the target, against the
 #     sysroot, and points the native paths GNUstep records (-I/usr/include,
-#     -L/usr/lib/system, -L/Developer/Link ...) into the sysroot. The installed
+#     -L/usr/lib/system ...) into the sysroot. The installed
 #     gnustep-make configuration therefore says clang, as a native one does;
 #   - /System on the build host is a link to $DESTDIR/System, so each library
 #     finds the ones built before it where GNUstep's configure scripts and
@@ -37,8 +37,7 @@
 #   SYSROOT       the NextBSD sysroot: compat's base, then nextbsd-userland,
 #                 nextbsd-displayserver-support, nextbsd-xlibs,
 #                 nextbsd-gnustep-support, nextbsd-printing-support and
-#                 nextbsd-mesa (with mesa-x11) extracted over it. Scratch:
-#                 the /Developer/Link links are made in it.
+#                 nextbsd-mesa (with mesa-x11) extracted over it.
 #   CROSS_BINDIR  the image's clang/lld (set by the nextbsd-toolchain image)
 #   DESTDIR       the staging root (default /stage)
 #   CCACHE        non-empty: compile through ccache
@@ -124,14 +123,6 @@ setup() {
     else
         ln -s "$DESTDIR/System" /System
     fi
-
-    # NextBSD names its libraries libsystem_dispatch and libsystem_blocks;
-    # GNUstep links -ldispatch and -lBlocksRuntime. As on a native build,
-    # links in /Developer/Link satisfy the linker only (nextbsd-cc points
-    # -L/Developer/Link at the sysroot's). Nothing records them at run time.
-    mkdir -p "$SYSROOT/Developer/Link"
-    ln -sf ../../usr/lib/system/libsystem_dispatch.so "$SYSROOT/Developer/Link/libdispatch.so"
-    ln -sf ../../usr/lib/system/libsystem_blocks.so "$SYSROOT/Developer/Link/libBlocksRuntime.so"
 
     # The build host's plmerge and pl2link: gnustep-make runs them on bundles
     # and apps. /System/Library/Tools comes last, for gnustep-config (a shell
@@ -265,15 +256,14 @@ build_libs_base() {
     # As natively (-L/usr/lib/system finds libdns_sd, for Bonjour), with the
     # site file as the cross-compilation answers. --with-dispatch-include
     # isn't given: natively it adds -I/usr/include, which the compiler
-    # searches anyway. Nor is --with-dispatch-library: it adds
-    # -Wl,-rpath,/Developer/Link, a link-time-only folder. -L/Developer/Link
-    # in LDFLAGS finds libdispatch.so for the link, and the library records
-    # libsystem_dispatch.so, which the loader finds in /usr/lib/system.
+    # searches anyway. Nor is --with-dispatch-library: it would add an rpath.
+    # NextBSD's libs-base finds -lsystem_dispatch through -L/usr/lib/system
+    # (nextbsd/nextbsd#817), which the loader finds there at run time too.
     ./configure \
         --build="$BUILD_TRIPLE" --host="$GS_HOST" \
         --with-cross-compilation-info="$SITE" \
         --with-zeroconf-api=mdns \
-        LDFLAGS="-L/System/Library/Libraries -L/Developer/Link -L/usr/lib/system"
+        LDFLAGS="-L/System/Library/Libraries -L/usr/lib/system"
     keep_configs libs-base config.log config.mak base.make \
         Headers/GNUstepBase/config.h Headers/GNUstepBase/GSConfig.h
     make_install
@@ -288,7 +278,7 @@ build_libs_corebase() {
     ./configure \
         --build="$BUILD_TRIPLE" --host="$GS_HOST" \
         CPPFLAGS="-I/System/Library/Headers" \
-        LDFLAGS="-L/System/Library/Libraries -L/Developer/Link"
+        LDFLAGS="-L/System/Library/Libraries -L/usr/lib/system"
     keep_configs libs-corebase config.log Source/config.h Headers/CoreFoundation/CFBase.h
     # configure doesn't pass the ICU header path on to the compile.
     make_install CPPFLAGS="-I/System/Library/Headers $(icu_cflags)"
@@ -318,10 +308,11 @@ build_libs_av() {
 
 # ---- checks ------------------------------------------------------------------
 
-# Every ELF file staged is for the target, and records no build-host path, no
-# /Developer/Link and no RPATH/RUNPATH outside /System and /usr; every
-# DT_NEEDED is a library the target has (sysroot or staged GNUstep). Text
-# files (makefiles, .pc, .cmake, scripts) name no build-host path.
+# Every ELF file staged is for the target, and records no build-host path and
+# no RPATH/RUNPATH outside /System and /usr; every DT_NEEDED is a library the
+# target has (sysroot or staged GNUstep). Text files (makefiles, .pc, .cmake,
+# scripts) name no build-host path, and no /Developer/Link, -ldispatch or
+# -lBlocksRuntime: NextBSD has neither name (nextbsd/nextbsd#817).
 check_stage() {
     comp "checking $DESTDIR"
     local readelf="$CROSS_BINDIR/llvm-readelf" want f dyn n d found bad=0 count=0
@@ -351,6 +342,11 @@ check_stage() {
         grep -rIn -e "$SYSROOT" -e "$BUILD" -e "$WRAP" "$DESTDIR" | cut -c1-300 | sed 's/^/    /'
         bad=1
     fi
+    if grep -rIlE -e '/Developer/Link' -e '-l(dispatch|BlocksRuntime)( |$)' "$DESTDIR/System/Library/Makefiles" "$DESTDIR/System/Library/Tools/gnustep-config" 2>/dev/null | grep -q .; then
+        echo "  makefiles still linking the Linux names or /Developer/Link (nextbsd/nextbsd#817):"
+        grep -rInE -e '/Developer/Link' -e '-l(dispatch|BlocksRuntime)( |$)' "$DESTDIR/System/Library/Makefiles" "$DESTDIR/System/Library/Tools/gnustep-config" | cut -c1-300 | sed 's/^/    /'
+        bad=1
+    fi
     [ "$bad" = 0 ] || fail "the staged GNUstep has problems (above)"
     note "no build-host paths; every DT_NEEDED resolves; no stray RPATH"
 }
@@ -374,14 +370,6 @@ for lib in $LIBS; do
 done
 total1=$(date +%s)
 printf '%s\t%s\t%d\n' "$T" total "$((total1 - total0))" >> "$TIMES"
-# The installed makefiles link apps with -L/Developer/Link -ldispatch
-# -lBlocksRuntime (base.make, config.make), so the target needs the same two
-# links the sysroot got in setup; they ship here, in NextBSD-gnustep. Link
-# time only: a program records libsystem_dispatch.so / libsystem_blocks.so,
-# which rtld finds in /usr/lib/system.
-mkdir -p "$DESTDIR/Developer/Link"
-ln -sf ../../usr/lib/system/libsystem_dispatch.so "$DESTDIR/Developer/Link/libdispatch.so"
-ln -sf ../../usr/lib/system/libsystem_blocks.so "$DESTDIR/Developer/Link/libBlocksRuntime.so"
 check_stage
 comp "done in $((total1 - total0))s"
 column -t "$TIMES" 2>/dev/null || cat "$TIMES"
