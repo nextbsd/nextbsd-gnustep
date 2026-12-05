@@ -8,7 +8,7 @@
 # kernel-sdk is for kexts. It holds:
 #   - from the NextBSD sysroot, what compiling and linking need: /lib,
 #     /usr/include, /usr/lib (without debug files), /usr/libdata/pkgconfig,
-#     /usr/X11/include, /usr/X11/lib and /Developer/Link (compat, userland,
+#     /usr/X11/include and /usr/X11/lib (compat, userland,
 #     displayserver-support, xlibs, gnustep-support);
 #   - the whole staged GNUstep (/System), gnustep-make's configuration included;
 #   - bin/: clang, clang++ (cross/bin/nextbsd-cc) and LLVM's binutils;
@@ -48,7 +48,7 @@ echo "==> [$T] NextBSD sysroot"
     cd "$SYSROOT"
     tar -cf - --exclude=./usr/lib/debug \
         ./lib ./usr/include ./usr/lib ./usr/libdata/pkgconfig \
-        ./usr/X11/include ./usr/X11/lib ./Developer/Link
+        ./usr/X11/include ./usr/X11/lib
 ) | tar -xf - -C "$SDK"
 
 echo "==> [$T] GNUstep"
