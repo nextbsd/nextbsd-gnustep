@@ -178,6 +178,10 @@ fetch() {
     local name="$1" url ref
     url=$(lock_field "$name" url)
     ref=$(lock_field "$name" ref)
+    # Beta builds from each repository's beta branch.
+    if [ "${BUILD_RELEASE:-continuous}" = beta-build ]; then
+        case "$ref" in main|master) ref=beta ;; esac
+    fi
     S="$SRC/$name"
     if [ -e "$S" ]; then
         # A rerun in the same tree: build in a new directory, never delete.

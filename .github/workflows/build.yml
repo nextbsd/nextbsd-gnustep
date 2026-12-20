@@ -43,6 +43,12 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+env:
+  # The release this build publishes, and takes the other repositories' builds
+  # from: `continuous` on main, `beta-build` on the beta branch
+  # (nextbsd/nextbsd#796). The file is the same on both branches.
+  BUILD_RELEASE: ${{ (github.base_ref || github.ref_name) == 'beta' && 'beta-build' || 'continuous' }}
+
 jobs:
   build:
     name: gnustep (${{ matrix.arch }})
@@ -53,7 +59,7 @@ jobs:
       matrix:
         arch: [amd64, arm64]
     container:
-      image: ghcr.io/nextbsd/nextbsd-toolchain:${{ matrix.arch }}-${{ inputs.fbsd_sha && format('fbsd-{0}', inputs.fbsd_sha) || 'latest' }}
+      image: ghcr.io/nextbsd/nextbsd-toolchain:${{ matrix.arch }}-${{ inputs.fbsd_sha && format('fbsd-{0}', inputs.fbsd_sha) || (github.base_ref || github.ref_name) == 'beta' && 'beta' || 'latest' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -80,9 +86,9 @@ jobs:
                    nextbsd-printing-support:nextbsd-printing-support \
                    nextbsd-mesa:nextbsd-mesa nextbsd-mesa:nextbsd-mesa-x11; do
             repo=${r%%:*}; asset=${r#*:}-$A.tar.gz
-            gh release download continuous --repo "nextbsd/$repo" --pattern "$asset" --dir /tmp/dl --clobber
+            gh release download "$BUILD_RELEASE" --repo "nextbsd/$repo" --pattern "$asset" --dir /tmp/dl --clobber
             tar -C "$GITHUB_WORKSPACE/sysroot" -xzf "/tmp/dl/$asset"
-            echo "$repo $(gh release view continuous --repo "nextbsd/$repo" --json assets -q ".assets[] | select(.name == \"$asset\") | .updatedAt")" >> /tmp/dl/SYSROOT-INFO
+            echo "$repo $(gh release view "$BUILD_RELEASE" --repo "nextbsd/$repo" --json assets -q ".assets[] | select(.name == \"$asset\") | .updatedAt")" >> /tmp/dl/SYSROOT-INFO
           done
           cat /tmp/dl/SYSROOT-INFO
 
@@ -163,7 +169,7 @@ jobs:
       matrix:
         arch: [amd64, arm64]
     container:
-      image: ghcr.io/nextbsd/nextbsd-toolchain:${{ matrix.arch }}-${{ inputs.fbsd_sha && format('fbsd-{0}', inputs.fbsd_sha) || 'latest' }}
+      image: ghcr.io/nextbsd/nextbsd-toolchain:${{ matrix.arch }}-${{ inputs.fbsd_sha && format('fbsd-{0}', inputs.fbsd_sha) || (github.base_ref || github.ref_name) == 'beta' && 'beta' || 'latest' }}
     steps:
       - uses: actions/checkout@v4
       - name: Install build-host tools
@@ -192,7 +198,7 @@ jobs:
 
   publish:
     needs: [build, sdk-app]
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    if: (github.ref == 'refs/heads/main' || (github.ref == 'refs/heads/beta' && github.event_name == 'workflow_dispatch')) && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -206,11 +212,12 @@ jobs:
           mkdir -p out
           find artifacts -name 'nextbsd-gnustep-*.tar.gz' -exec cp {} out/ \;
           ls -la out/
-      - name: Publish to continuous release
+      - name: Publish to release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: continuous
-          name: Continuous GNUstep build
+          tag_name: ${{ env.BUILD_RELEASE }}
+          target_commitish: ${{ github.sha }}
+          name: ${{ env.BUILD_RELEASE == 'beta-build' && 'Beta' || 'Continuous' }} GNUstep build
           prerelease: true
           fail_on_unmatched_files: true
           files: out/*.tar.gz
